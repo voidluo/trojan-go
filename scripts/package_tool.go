@@ -10,16 +10,23 @@ import (
 )
 
 func main() {
+	stageDir := "build/linux-amd64/trojan-go"
+
 	// 1. 设置环境变量并编译
 	fmt.Println("正在编译 Trojan-Go (Linux amd64)...")
-	build("./cmd/trojan-go", "build/linux-amd64/trojan-go")
+	build("./cmd/trojan-go", filepath.Join(stageDir, "trojan-go"))
 
 	fmt.Println("正在编译 Trojan CLI (Linux amd64)...")
-	build("./cmd/trojan", "build/linux-amd64/trojan")
+	build("./cmd/trojan", filepath.Join(stageDir, "trojan"))
 
 	fmt.Println("正在拷贝示例配置文件...")
-	if err := copyFile("example/server.yaml", "build/linux-amd64/example/server.yaml"); err != nil {
-		fmt.Printf("拷贝配置文件失败: %v\n", err)
+	if err := copyFile("example/config.conf", filepath.Join(stageDir, "config.conf")); err != nil {
+		fmt.Printf("拷贝 config.conf 失败: %v\n", err)
+	}
+
+	fmt.Println("正在拷贝安装脚本...")
+	if err := copyFile("scripts/install.sh", filepath.Join(stageDir, "install.sh")); err != nil {
+		fmt.Printf("拷贝 install.sh 失败: %v\n", err)
 	}
 
 	// 2. 打包 ZIP 并设置 Linux 权限

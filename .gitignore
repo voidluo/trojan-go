@@ -24,5 +24,7 @@ build/
 trojan-go
 !/cmd/trojan-go/
 .ai/
+.claude/
 *.db-wal
 *.db-shm
+*coverage*
