@@ -388,7 +388,7 @@ function renderUserTableHtml() {
             <tbody>
                 ${filtered.map(u => `
                     <tr>
-                        <td><div style="font-weight:700; font-family:'Inter'">${esc(u.username)}</div><div style="font-size:11px; color:var(--text2); margin-top:4px">密码: ${esc(u.password)}</div></td>
+                        <td><div style="font-weight:700; font-family:'Inter'">${esc(u.username)}</div><div style="font-size:11px; color:var(--text2); margin-top:4px">${esc(u.hash ? u.hash.slice(0,8) : '')}</div></td>
                         <td style="color:var(--text2)">${fmtBytes(u.upload)}</td>
                         <td style="color:var(--text2)">${fmtBytes(u.download)}</td>
                         <td style="font-weight:600">${fmtBytes(u.used)}</td>
@@ -1183,7 +1183,7 @@ async function showEditUserModal(id) {
         <div class="form-group">
             <label>密码</label>
             <div style="display:flex;gap:8px">
-                <input id="ePass" type="text" value="${esc(u.password)}">
+                <input id="ePass" type="text" value="" placeholder="留空则不修改密码">
                 <button class="btn" onclick="document.getElementById('ePass').value=randStr(16)">自动生成</button>
             </div>
         </div>
