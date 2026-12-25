@@ -299,6 +299,13 @@ const ServiceAdmin = {
             </div>
             
             <div style="width:16px"></div>
+            <select id="logUnit" class="select-custom" onchange="ServiceAdmin.pollNow()">
+                <option value="all" selected>服务: 全部</option>
+                <option value="trojan-go-gateway">公网网关</option>
+                <option value="trojan-go-admin">管理服务</option>
+                <option value="trojan-go-control">控制服务</option>
+                <option value="trojan-go-data-plane">Trojan 数据面</option>
+            </select>
             <select id="logLevel" class="select-custom" onchange="ServiceAdmin.pollNow()">
                 <option value="all">日志等级: 全部</option>
                 <option value="info">INFO</option>
@@ -325,8 +332,11 @@ const ServiceAdmin = {
         if (location.hash !== '#/service') return;
         const lv = document.getElementById('logLevel')?.value || 'all';
         const ln = document.getElementById('logLines')?.value || '300';
+        const un = document.getElementById('logUnit')?.value || 'all';
+        let logUrl = `${API}/logs?level=${encodeURIComponent(lv)}&lines=${encodeURIComponent(ln)}`;
+        if (un && un !== 'all') logUrl += `&unit=${encodeURIComponent(un)}`;
         try {
-            const res = await fetch(`${API}/logs?level=${encodeURIComponent(lv)}&lines=${encodeURIComponent(ln)}`, { 
+            const res = await fetch(logUrl, { 
                 headers: { 'Authorization': 'Bearer ' + token } 
             });
             if (res.status === 200) {
