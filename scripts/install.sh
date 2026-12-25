@@ -921,6 +921,43 @@ provision_internal_token() {
     success "内部令牌已生成: ${INTERNAL_TOKEN_FILE}"
 }
 
+# 预置凭据加密密钥（AES-256，32 字节）。迁移 005 加密用户密码时必须存在，
+# 否则 admin/control 服务初始化数据库会因缺少密钥文件而启动失败。
+provision_credential_key() {
+    header "预置凭据加密密钥 / Provision Credential Key"
+
+    local cred_dir="/etc/trojan-go"
+    local cred_file="${cred_dir}/credentials.key"
+
+    install -d -m 0700 -o root -g root "$cred_dir"
+
+    if [[ -f "$cred_file" ]]; then
+        # loadCredentialKey 要求非符号链接、owner-only、属主正确，且恰好 32 字节
+        if [[ -L "$cred_file" || ! -f "$cred_file" ]]; then
+            error "${cred_file} 不是常规文件，拒绝使用 (错误码: 9)"
+            exit 9
+        fi
+        local size
+        size=$(wc -c < "$cred_file" | tr -d '[:space:]')
+        if [[ "$size" -ne 32 ]]; then
+            error "${cred_file} 必须恰好为 32 字节，当前为 ${size} 字节 (错误码: 9)"
+            exit 9
+        fi
+        chmod 0600 "$cred_file"
+        chown root:root "$cred_file"
+        info "凭据加密密钥已存在，复用并修正权限"
+        success "凭据加密密钥就绪"
+        return 0
+    fi
+
+    # 生成 32 字节原始随机密钥（AES-256）
+    ( umask 077 && dd if=/dev/urandom of="$cred_file" bs=32 count=1 status=none )
+    chmod 0600 "$cred_file"
+    chown root:root "$cred_file"
+
+    success "凭据加密密钥已生成: ${cred_file}"
+}
+
 # 用二进制自带的 config-check 在启动前校验配置，
 # 把 schema 错误暴露在部署阶段而非 systemd 重启循环里
 validate_generated_configs() {
@@ -1958,6 +1995,9 @@ deploy_master() {
     # 6. 预置内部服务令牌（须先于任何服务启动）
     provision_internal_token
 
+    # 6b. 预置凭据加密密钥（迁移 005 加密用户密码需要，须先于任何服务启动）
+    provision_credential_key
+
     # 7. 启动前校验配置
     validate_generated_configs
 
@@ -1987,6 +2027,9 @@ deploy_worker() {
 
     # 5. 预置内部服务令牌
     provision_internal_token
+
+    # 5b. 预置凭据加密密钥（迁移 005 加密用户密码需要）
+    provision_credential_key
 
     # 6. 启动前校验配置
     validate_generated_configs
