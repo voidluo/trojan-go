@@ -4,80 +4,41 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"os"
-	"path/filepath"
 	"strconv"
 
 	"github.com/gin-gonic/gin"
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/voidluo/trojan-go/internal/database"
-	"github.com/voidluo/trojan-go/internal/secretfile"
 	"github.com/voidluo/trojan-go/log"
-	"gopkg.in/yaml.v3"
 	"gorm.io/gorm"
 )
 
 func (s *AdminServer) handleGetWebSocket(c *gin.Context) {
-	paths := []string{"config.yaml", "config.yml", "/etc/trojan-go/config.yaml"}
-	if WebConfigPath != "" {
-		dir := filepath.Dir(WebConfigPath)
-		paths = append([]string{filepath.Join(dir, "config.yaml"), filepath.Join(dir, "config.yml")}, paths...)
-	}
-	var data []byte
-	var err error
-	for _, p := range paths {
-		data, err = os.ReadFile(p)
-		if err == nil {
-			break
+	keys := []string{"websocket_enabled", "websocket_path", "websocket_host"}
+	values := make(map[string]string, len(keys))
+	for _, k := range keys {
+		var cfg database.Config
+		switch err := s.db.Where("`key` = ?", k).First(&cfg).Error; {
+		case err == nil:
+			values[k] = cfg.Value
+		case errors.Is(err, gorm.ErrRecordNotFound):
+			values[k] = ""
+		default:
+			log.Errorf("websocket config: read %s from DB: %v", k, err)
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "读取 WebSocket 配置失败"})
+			return
 		}
 	}
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法读取核心配置文件"})
-		return
-	}
-
-	var cfg map[string]any
-	if err := yaml.Unmarshal(data, &cfg); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "解析配置文件失败"})
-		return
-	}
-
-	enabled := false
-	wsVal, hasWs := cfg["websocket"]
-	if hasWs {
-		if ws, ok2 := wsVal.(map[string]any); ok2 {
-			enabled, _ = ws["enabled"].(bool)
-		} else if wsAny, ok3 := wsVal.(map[any]any); ok3 {
-			enabled, _ = wsAny["enabled"].(bool)
-		}
-	}
-
-	var wsYaml string
-	if hasWs {
-		if yamlData, err := yaml.Marshal(wsVal); err == nil {
-			wsYaml = string(yamlData)
-		}
-	}
-	if wsYaml == "" {
-		wsYaml = "enabled: false\npath: /trojan-go\nhost: \"\""
-	}
-
 	c.JSON(http.StatusOK, gin.H{
-		"enabled": enabled,
-		"config":  wsYaml,
+		"enabled": values["websocket_enabled"] == "true",
+		"path":    values["websocket_path"],
+		"host":    values["websocket_host"],
 	})
 }
 
 func (s *AdminServer) handleUpdateWebSocket(c *gin.Context) {
-	// Contract: this endpoint only toggles websocket.enabled. It deliberately
-	// does NOT accept path/host (via a `config` blob) because only `enabled` is
-	// ever persisted to config.yaml. Previously a `config` payload was echoed
-	// back as success but its path/host fields were silently dropped on write,
-	// leaving the API response inconsistent with disk. We now reject any attempt
-	// to set path/host so callers get an explicit error instead of silent loss.
 	var req struct {
 		Enabled *bool   `json:"enabled"`
-		Config  *string `json:"config"`
 		Path    *string `json:"path"`
 		Host    *string `json:"host"`
 	}
@@ -86,60 +47,45 @@ func (s *AdminServer) handleUpdateWebSocket(c *gin.Context) {
 		return
 	}
 
-	if req.Config != nil && *req.Config != "" {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "该接口仅支持切换 enabled，不支持通过 config 修改 path/host"})
-		return
+	updates := map[string]string{}
+	if req.Enabled != nil {
+		updates["websocket_enabled"] = strconv.FormatBool(*req.Enabled)
 	}
-	if req.Path != nil || req.Host != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "该接口仅支持切换 enabled，不支持修改 path/host"})
-		return
+	if req.Path != nil {
+		updates["websocket_path"] = *req.Path
 	}
-	if req.Enabled == nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "缺少 enabled 参数"})
+	if req.Host != nil {
+		updates["websocket_host"] = *req.Host
+	}
+	if len(updates) == 0 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "缺少参数"})
 		return
 	}
 
-	paths := []string{"config.yaml", "config.yml", "/etc/trojan-go/config.yaml"}
-	if WebConfigPath != "" {
-		dir := filepath.Dir(WebConfigPath)
-		paths = append([]string{filepath.Join(dir, "config.yaml"), filepath.Join(dir, "config.yml")}, paths...)
-	}
-	var targetPath string
-	var data []byte
-	var err error
-	for _, p := range paths {
-		data, err = os.ReadFile(p)
-		if err == nil {
-			targetPath = p
-			break
+	if err := s.db.Transaction(func(tx *gorm.DB) error {
+		for k, v := range updates {
+			if err := tx.Where("`key` = ?", k).
+				Assign(database.Config{Value: v}).
+				FirstOrCreate(&database.Config{Key: k}).Error; err != nil {
+				return fmt.Errorf("save %s: %w", k, err)
+			}
 		}
-	}
-	if targetPath == "" {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "未找到配置文件"})
+		return nil
+	}); err != nil {
+		log.Errorf("websocket settings: %v", err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "WebSocket 配置保存失败"})
 		return
 	}
 
-	finalEnabled := *req.Enabled
-	newContent, err := modifyYamlField(string(data), "websocket", "enabled", finalEnabled)
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "修改配置文件失败"})
-		return
+	// 同步内存状态，供订阅与分享链接生成使用
+	if req.Enabled != nil {
+		s.wsEnabled = *req.Enabled
+	}
+	if req.Path != nil {
+		s.wsPath = *req.Path
 	}
 
-	// Preserve the existing mode, write a temp file in the target directory and
-	// atomically rename it into place. This prevents concurrent writers from
-	// corrupting each other and avoids exposing sensitive configuration through
-	// weak permissions. The directory is fsynced so the replacement survives a
-	// crash right after the HTTP response, keeping memory and disk in sync.
-	// S-03: shared with the CLI path so both writers behave identically.
-	if err := secretfile.WriteAtomic(targetPath, []byte(newContent)); err != nil {
-		log.Errorf("ws config: write %s: %v", targetPath, err)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "写入配置文件失败"})
-		return
-	}
-	s.wsEnabled = finalEnabled
-
-	c.JSON(http.StatusOK, gin.H{"message": "WebSocket 配置更新成功"})
+	c.JSON(http.StatusOK, gin.H{"message": "WebSocket 配置已保存"})
 }
 
 var publicSettingKeys = map[string]bool{

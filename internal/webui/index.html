@@ -595,7 +595,11 @@ const SettingsPage = {
         
         const wsRes = await api('GET', '/settings/websocket');
         const wsEnabled = wsRes ? !!wsRes.enabled : false;
+        const wsPath = wsRes ? (wsRes.path || '') : '';
+        const wsHost = wsRes ? (wsRes.host || '') : '';
         s.websocket_enabled = wsEnabled;
+        s.websocket_path = wsPath;
+        s.websocket_host = wsHost;
 
         // 加载 Hysteria2 配置
         const h2Res = await api('GET', '/settings/hysteria');
@@ -709,7 +713,7 @@ const SettingsPage = {
                 <button class="btn btn-primary card-edit-btn" onclick="toggleEditCard('card-ws', true)">✏️ 修改配置</button>
             </div>
             <p style="font-size: 12px; color: var(--text2); margin-bottom: 20px; line-height: 1.6">
-                开启后可通过 CDN 中转，提升极端环境抗封锁能力。修改后需要重启代理服务生效。path/host 由服务端配置文件统一管理，此处仅控制开关。
+                开启后可通过 CDN 中转，提升极端环境抗封锁能力。修改后需要重启代理服务生效。
             </p>
             <div class="form-group">
                 <label>WebSocket 伪装</label>
@@ -717,6 +721,17 @@ const SettingsPage = {
                     <option value="false" ${wsEnabled ? '' : 'selected'}>关闭</option>
                     <option value="true" ${wsEnabled ? 'selected' : ''}>开启</option>
                 </select>
+            </div>
+            <div class="form-group">
+                <label>WebSocket 路径 (path)</label>
+                <div style="display:flex; gap:8px; align-items:center">
+                    <input id="setWsPath" type="text" disabled value="${esc(wsPath)}" placeholder="未开启时不生效" style="flex:1">
+                    <button class="btn" id="btnRandWs" onclick="randomWsConfig()" style="display:none">🎲 随机生成配置</button>
+                </div>
+            </div>
+            <div class="form-group">
+                <label>WebSocket Host (可选)</label>
+                <input id="setWsHost" type="text" disabled value="${esc(wsHost)}" placeholder="留空则使用节点域名">
             </div>
             <div class="card-save-area" style="display:none; justify-content:flex-end; gap:12px; margin-top:24px">
                 <button class="btn btn-primary" onclick="saveWsConfig()">保存并重启生效</button>
@@ -998,6 +1013,8 @@ window.toggleEditCard = function(cardId, isEditing) {
         editBtn.className = 'btn btn-red card-edit-btn';
         editBtn.setAttribute('onclick', `toggleEditCard('${cardId}', false)`);
         if (saveArea) saveArea.style.display = 'flex';
+        const randBtn = card.querySelector('#btnRandWs');
+        if (randBtn) randBtn.style.display = 'inline-flex';
     } else {
         const s = window.currentSettingsCached;
         if (cardId === 'card-site') {
@@ -1008,6 +1025,8 @@ window.toggleEditCard = function(cardId, isEditing) {
             document.getElementById('setAdmPass').value = '';
         } else if (cardId === 'card-ws') {
             document.getElementById('setWsEnabled').value = s.websocket_enabled ? 'true' : 'false';
+            document.getElementById('setWsPath').value = s.websocket_path || '';
+            document.getElementById('setWsHost').value = s.websocket_host || '';
         } else if (cardId === 'card-clash') {
             const fullYaml = `# rules:\n${s.clash_rules||''}\n\n# rule-providers:\n${s.clash_rule_providers||''}`;
             document.getElementById('setRulesEditor').value = fullYaml;
@@ -1026,6 +1045,8 @@ window.toggleEditCard = function(cardId, isEditing) {
         editBtn.className = 'btn btn-primary card-edit-btn';
         editBtn.setAttribute('onclick', `toggleEditCard('${cardId}', true)`);
         if (saveArea) saveArea.style.display = 'none';
+        const randBtn = card.querySelector('#btnRandWs');
+        if (randBtn) randBtn.style.display = 'none';
     }
 };
 
@@ -1071,10 +1092,14 @@ window.saveAdminCreds = async function() {
 
 window.saveWsConfig = async function() {
     const enabled = document.getElementById('setWsEnabled').value === 'true';
-    const res = await api('POST', '/settings/websocket', { enabled });
+    const path = document.getElementById('setWsPath').value;
+    const host = document.getElementById('setWsHost').value;
+    const res = await api('POST', '/settings/websocket', { enabled, path, host });
     if (res) {
         alert('WebSocket 伪装配置保存成功！');
         window.currentSettingsCached.websocket_enabled = enabled;
+        window.currentSettingsCached.websocket_path = path;
+        window.currentSettingsCached.websocket_host = host;
         toggleEditCard('card-ws', false);
         if (confirm('配置修改成功。是否需要立即重启服务使设置生效？')) {
             await api('POST', '/restart', {});
@@ -1083,6 +1108,12 @@ window.saveWsConfig = async function() {
     } else {
         alert('保存 WebSocket 配置失败');
     }
+};
+
+window.randomWsConfig = function() {
+    document.getElementById('setWsEnabled').value = 'true';
+    document.getElementById('setWsPath').value = '/stream-' + randStr(8);
+    document.getElementById('setWsHost').value = '';
 };
 
 window.saveRulesConfig = async function() {
