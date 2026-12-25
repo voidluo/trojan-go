@@ -2216,10 +2216,10 @@ EOSQL
 }
 
 # ==============================================================================
-# 14b. 自动创建管理员用户
+# 14b. 配置管理员凭据
 # ==============================================================================
-create_admin_user() {
-    info "创建管理员账户..."
+setup_admin_credentials() {
+    info "配置管理员凭据..."
 
     local admin_token="${INTERNAL_TOKEN_FILE}"
     local max_wait=30 waited=0
@@ -2234,7 +2234,7 @@ create_admin_user() {
     done
 
     if (( waited >= max_wait )); then
-        error "Admin API 未在 ${max_wait}s 内就绪，无法初始化管理员账户 (错误码: 12)"
+        error "Admin API 未在 ${max_wait}s 内就绪，无法配置管理员凭据 (错误码: 12)"
         exit 12
     fi
 
@@ -2245,7 +2245,7 @@ create_admin_user() {
     fi
 
     if [[ -z "$token" ]]; then
-        error "无法读取内部 Token，不能初始化管理员账户 (错误码: 12)"
+        error "无法读取内部 Token，不能配置管理员凭据 (错误码: 12)"
         exit 12
     fi
 
@@ -2265,24 +2265,6 @@ create_admin_user() {
             error "Web 管理面板凭据保存失败，API 返回 HTTP ${admin_http_code} (错误码: 12)"
             exit 12
         fi
-    fi
-
-    # 通过内部 API 创建管理员用户（/internal/control/v1/users 走 X-Internal-Token 认证，用于代理认证）
-    local http_code
-    http_code=$(curl -s -w '%{http_code}' -o /dev/null \
-        -X POST "http://127.0.0.1:8081/internal/control/v1/users" \
-        -H "Content-Type: application/json" \
-        -H "X-Internal-Token: ${token}" \
-        -d "{\"username\":\"${admin_username}\",\"password\":\"${admin_password}\",\"quota\":-1}" \
-        2>/dev/null)
-
-    if [[ "$http_code" == "200" || "$http_code" == "201" ]]; then
-        success "管理员代理账户已创建: ${admin_username}"
-    elif [[ "$http_code" == "409" ]]; then
-        info "管理员代理账户已存在 (HTTP ${http_code})"
-    else
-        error "管理员代理账户创建失败，API 返回 HTTP ${http_code} (错误码: 12)"
-        exit 12
     fi
 }
 
@@ -2497,9 +2479,9 @@ main() {
         deploy_worker
     fi
 
-    # 9b. 自动创建管理员用户 + 写入订阅配置项 (master 模式)
+    # 9b. 写入管理员凭据 + 订阅配置项 (master 模式)
     if [[ "$DEPLOY_MODE" == "master" ]]; then
-        create_admin_user
+        setup_admin_credentials
         seed_subscription_configs
     fi
 
