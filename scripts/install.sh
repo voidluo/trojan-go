@@ -69,9 +69,6 @@ readonly SUB_PATH="/sub"
 readonly INTERNAL_TOKEN_DIR="/var/lib/trojan-go"
 readonly INTERNAL_TOKEN_FILE="${INTERNAL_TOKEN_DIR}/internal-token"
 
-# hysteria2 由独立二进制承载，非 trojan-go 子命令
-readonly HYSTERIA_BIN="/usr/local/bin/hysteria"
-
 # 部署模式
 DEPLOY_MODE=""
 CONFIG_FILE=""
@@ -86,11 +83,6 @@ email=""
 trojan_port=443
 ws_enabled=false
 ws_path="/trojan-go"
-hy2_enabled=true
-hy2_port=443
-hy2_masquerade="https://www.bilibili.com"
-hy2_up_mbps=100
-hy2_down_mbps=500
 node_location="节点"
 db_type="mysql"
 mysql_deploy="docker"
@@ -330,11 +322,6 @@ load_config() {
             trojan_port) trojan_port="$value" ;;
             ws_enabled) ws_enabled="$value" ;;
             ws_path) ws_path="$value" ;;
-            hy2_enabled) hy2_enabled="$value" ;;
-            hy2_port) hy2_port="$value" ;;
-            hy2_masquerade) hy2_masquerade="$value" ;;
-            hy2_up_mbps) hy2_up_mbps="$value" ;;
-            hy2_down_mbps) hy2_down_mbps="$value" ;;
             node_location) node_location="$value" ;;
             db_type) db_type="$value" ;;
             mysql_deploy) mysql_deploy="$value" ;;
@@ -557,13 +544,12 @@ validate_relay_config() {
 # ==============================================================================
 # 4.5 清理已有服务与残留进程
 # ==============================================================================
-# 已知的 trojan-go / hysteria2 相关 systemd 单元（含旧版部署使用的命名）
+# 已知的 trojan-go 相关 systemd 单元（含旧版部署使用的命名）
 readonly KNOWN_UNITS=(
     "trojan-go-gateway"
     "trojan-go-admin"
     "trojan-go-control"
     "trojan-go-data-plane"
-    "trojan-go-hysteria"
     "gateway-service"
     "admin-service"
     "control-service"
@@ -571,15 +557,12 @@ readonly KNOWN_UNITS=(
     "trojan-go"
     "trojan"
     "trojan-web"
-    "hysteria"
-    "hysteria2"
-    "hy2"
 )
 
 cleanup_existing_services() {
     header "清理已有服务 / Cleanup Existing Services"
 
-    warn "本步骤会停止并杀死所有 trojan-go / hysteria2 相关进程"
+    warn "本步骤会停止并杀死所有 trojan-go 相关进程"
 
     # 1. 先停止并禁用 systemd 单元，避免 Restart=on-failure 把进程自动拉起
     #    使用 systemctl cat 判断单元是否存在（单条命令，避免管道 SIGPIPE 导致漏判）
@@ -607,7 +590,7 @@ cleanup_existing_services() {
 
 kill_leftover_processes() {
     # 只匹配可执行文件名，避免误杀本安装脚本自身（脚本路径可能含 trojan-go）
-    local patterns=("trojan-go" "trojan" "hysteria")
+    local patterns=("trojan-go" "trojan")
     local self_pid=$$
     local pattern pid pids exe
 
@@ -639,9 +622,8 @@ kill_leftover_processes() {
 
 verify_ports_released() {
     # MySQL 容器占用 3306，属于本脚本自身依赖，不在检查范围
-    # trojan_port 与 hy2_port 默认同为 443（TCP/UDP 不冲突），需去重避免重复告警
     local check_ports
-    check_ports=$(printf '%s\n' "${trojan_port}" "${hy2_port}" 8081 8082 14443 | sort -u)
+    check_ports=$(printf '%s\n' "${trojan_port}" 8081 8082 14443 | sort -u)
 
     local port occupied_by still_occupied=()
 
@@ -847,48 +829,6 @@ verify_binaries() {
     else
         warn "trojan-go 版本验证失败，但文件存在"
     fi
-
-    # hysteria2 是独立二进制，不在 trojan-go 发布包内
-    ensure_hysteria_binary
-}
-
-# hysteria2 由独立进程承载，需单独确保二进制存在
-ensure_hysteria_binary() {
-    [[ "$hy2_enabled" != "true" ]] && return 0
-
-    if [[ -x "$HYSTERIA_BIN" ]]; then
-        info "hysteria 二进制已存在: ${HYSTERIA_BIN}"
-        return 0
-    fi
-
-    info "下载 hysteria2 二进制..."
-
-    local hy_arch
-    case "$ARCH" in
-        amd64) hy_arch="amd64" ;;
-        arm64) hy_arch="arm64" ;;
-        *)
-            error "hysteria2 不支持的架构: ${ARCH} (错误码: 7)"
-            exit 7
-            ;;
-    esac
-
-    local hy_url="https://github.com/apernet/hysteria/releases/latest/download/hysteria-linux-${hy_arch}"
-    if ! curl -sL --fail -o "$HYSTERIA_BIN" "$hy_url"; then
-        error "hysteria2 二进制下载失败: ${hy_url} (错误码: 7)"
-        error "hy2_enabled=true 但无法获取二进制，部署已中止"
-        error "可手动下载后放置到 ${HYSTERIA_BIN} 并重新执行"
-        exit 7
-    fi
-
-    chmod +x "$HYSTERIA_BIN"
-
-    if ! "$HYSTERIA_BIN" version &>/dev/null; then
-        error "hysteria2 二进制无法执行 (错误码: 7)"
-        exit 7
-    fi
-
-    success "hysteria2 二进制已就绪: ${HYSTERIA_BIN}"
 }
 
 # 预置服务间内部令牌。
@@ -1250,9 +1190,6 @@ generate_service_configs() {
     # 生成 data-plane 配置（承载实际代理流量，两种模式都需要）
     generate_data_plane_config
 
-    # 生成 hysteria2 配置（独立进程）
-    generate_hysteria_config
-
     success "服务配置生成完成"
 }
 
@@ -1271,8 +1208,7 @@ generate_gateway_config() {
     fi
 
     # schema 对应 internal/webserver.gatewayFileConfig。
-    # 注意：gateway 仅消费 ssl / gateway / routes 三段，
-    # hysteria2 与分流规则分别由独立的 hysteria 进程和 data-plane 承载。
+    # 注意：gateway 仅消费 ssl / gateway / routes 三段，分流由 data-plane 承载。
     cat > "${CONFIG_DIR}/gateway.yaml" << EOF
 ssl:
   cert: ${CERTS_DIR}/fullchain.crt
@@ -1472,46 +1408,6 @@ EOF
     chmod 600 "${CONFIG_DIR}/data-plane.yaml"
 
     info "Data-Plane 配置已生成"
-}
-
-# hysteria2 由独立的 hysteria 二进制承载（QUIC/UDP），
-# 通过 HTTP 回调 control-service 完成用户鉴权
-generate_hysteria_config() {
-    [[ "$hy2_enabled" != "true" ]] && return 0
-
-    cat > "${CONFIG_DIR}/hysteria.yaml" << EOF
-listen: :${hy2_port}
-
-tls:
-  cert: ${CERTS_DIR}/fullchain.crt
-  key: ${CERTS_DIR}/private.key
-
-auth:
-  type: http
-  http:
-    url: http://${CONTROL_ADDR}/control/v1/hysteria/auth
-    insecure: true
-
-masquerade:
-  type: proxy
-  proxy:
-    url: ${hy2_masquerade}
-    rewriteHost: true
-
-quic:
-  initStreamReceiveWindow: 8388608
-  maxStreamReceiveWindow: 8388608
-  initConnReceiveWindow: 20971520
-  maxConnReceiveWindow: 20971520
-  maxIdleTimeout: 60s
-  keepAliveInterval: 10s
-
-bandwidth:
-  up: ${hy2_up_mbps} mbps
-  down: ${hy2_down_mbps} mbps
-EOF
-
-    info "Hysteria2 配置已生成"
 }
 
 # ==============================================================================
@@ -1748,9 +1644,6 @@ setup_systemd() {
     # 创建 data-plane 服务（gateway 的转发目标）
     create_data_plane_service
 
-    # 创建 hysteria2 服务（独立进程）
-    create_hysteria_service
-
     # 重载 systemd
     systemctl daemon-reload
 
@@ -1844,27 +1737,6 @@ WantedBy=multi-user.target
 EOF
 }
 
-create_hysteria_service() {
-    [[ "$hy2_enabled" != "true" ]] && return 0
-
-    cat > /etc/systemd/system/trojan-go-hysteria.service << EOF
-[Unit]
-Description=Trojan-Go Hysteria2 Service
-After=network.target trojan-go-control.service
-Wants=trojan-go-control.service
-
-[Service]
-Type=simple
-ExecStart=${HYSTERIA_BIN} server -c ${CONFIG_DIR}/hysteria.yaml
-Restart=on-failure
-RestartSec=5s
-LimitNOFILE=65535
-
-[Install]
-WantedBy=multi-user.target
-EOF
-}
-
 create_control_worker_service() {
     # 同 admin：control 先于 gateway 启动，不能反向依赖 gateway
     cat > /etc/systemd/system/trojan-go-control.service << EOF
@@ -1884,7 +1756,7 @@ WantedBy=multi-user.target
 EOF
 }
 
-# 按依赖顺序启动：admin（唯一写库方）→ control → data-plane → gateway → hysteria
+# 按依赖顺序启动：admin（唯一写库方）→ control → data-plane → gateway
 enable_and_start_services() {
     local -a units=()
 
@@ -1892,9 +1764,6 @@ enable_and_start_services() {
         units+=("trojan-go-admin")
     fi
     units+=("trojan-go-control" "trojan-go-data-plane" "trojan-go-gateway")
-    if [[ "$hy2_enabled" == "true" ]]; then
-        units+=("trojan-go-hysteria")
-    fi
 
     local unit
     for unit in "${units[@]}"; do
@@ -2227,10 +2096,10 @@ build_mysql_cmd() {
 }
 
 # 把订阅生成依赖的配置项写入 configs 表。
-# 这些键由 subscription.go 读取，缺失时会静默退化：
-#   hysteria_enabled 缺失 → 订阅不含任何 HY2 条目
-#   node_location    缺失 → 主节点名退化为默认值 "节点"
-# 之前这些值只能靠手动 UPDATE，重装即丢失，故在部署流程内固化。
+# node_location 缺失时主节点名退化为默认值 "节点"。
+# 注意：Hysteria2 的订阅发布状态（hysteria_enabled 等）由独立入口
+# `trojan hysteria apply/remove` 通过控制面 API 维护，此处不再用
+# config.conf 覆盖，避免与独立入口维护的发布状态冲突。
 seed_subscription_configs() {
     [[ "$DEPLOY_MODE" != "master" ]] && return 0
 
@@ -2239,22 +2108,15 @@ seed_subscription_configs() {
     local mysql_cmd
     mysql_cmd=$(build_mysql_cmd)
 
-    # ON DUPLICATE KEY UPDATE 保证重复部署时收敛到 config.conf 的声明值，
-    # 而不是保留上一次可能已被手工改动的旧值。
     if $mysql_cmd <<EOSQL 2>/dev/null
 INSERT INTO configs (\`key\`, value) VALUES
-  ('hysteria_enabled', '${hy2_enabled}'),
-  ('hysteria_port', '${hy2_port}'),
-  ('hysteria_up_mbps', '${hy2_up_mbps}'),
-  ('hysteria_down_mbps', '${hy2_down_mbps}'),
   ('node_location', '${node_location}')
 ON DUPLICATE KEY UPDATE value = VALUES(value);
 EOSQL
     then
-        success "订阅配置已写入 (hysteria_enabled=${hy2_enabled}, node_location=${node_location})"
+        success "订阅配置已写入 (node_location=${node_location})"
     else
-        warn "订阅配置写入失败，订阅可能缺少 HY2 条目或使用默认节点名"
-        warn "可手动执行: UPDATE configs SET value='${hy2_enabled}' WHERE \`key\`='hysteria_enabled';"
+        warn "订阅配置写入失败，订阅可能使用默认节点名"
     fi
 }
 
@@ -2436,9 +2298,6 @@ print_result() {
     fi
     echo -e "  ${BOLD}Control 服务:${NC}    systemctl status trojan-go-control"
     echo -e "  ${BOLD}Data-Plane 服务:${NC} systemctl status trojan-go-data-plane"
-    if [[ "$hy2_enabled" == "true" ]]; then
-        echo -e "  ${BOLD}Hysteria2 服务:${NC}  systemctl status trojan-go-hysteria"
-    fi
 
     if [[ "$DEPLOY_MODE" == "master" ]]; then
         echo ""

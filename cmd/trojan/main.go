@@ -27,6 +27,13 @@ func main() {
 		}
 		return
 	}
+	if len(os.Args) >= 2 && os.Args[1] == "hysteria" {
+		if err := actions.HysteriaCommand(os.Args[2:]); err != nil {
+			fmt.Fprintf(os.Stderr, "hysteria: %v\n", err)
+			os.Exit(1)
+		}
+		return
+	}
 
 	// 允许通过环境变量指定数据库路径
 	if dbPath := os.Getenv("TROJAN_DB"); dbPath != "" {
@@ -45,6 +52,8 @@ func main() {
 			{Label: menu.L{"申请 SSL 证书", "Apply SSL Certificate"}, Action: actions.ApplyCert},
 			{Label: menu.L{"初始化一键部署（主节点）", "Initial Deployment (Master Node)"}, Action: actions.InitDeployMaster},
 			{Label: menu.L{"初始化一键部署（从节点）", "Initial Deployment (Worker Node)"}, Action: actions.InitDeployWorker},
+			{Label: menu.L{"安装/更新 Hysteria2", "Install/Update Hysteria2"}, Action: actions.HysteriaMenuInstall},
+			{Label: menu.L{"卸载 Hysteria2", "Uninstall Hysteria2"}, Action: actions.HysteriaMenuRemove},
 		},
 	}
 

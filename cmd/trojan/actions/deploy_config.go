@@ -169,12 +169,13 @@ type deploymentCoreConfigInput struct {
 }
 
 type deploymentHysteriaConfigInput struct {
-	ListenPort  int
-	CertPath    string
-	KeyPath     string
-	ControlPort int
-	UpMbps      int
-	DownMbps    int
+	ListenPort   int
+	CertPath     string
+	KeyPath      string
+	ControlPort  int
+	UpMbps       int
+	DownMbps     int
+	MasqueradeURL string
 }
 
 func normalizeDeploymentPorts(input deploymentCoreConfigInput) deploymentCoreConfigInput {
@@ -282,8 +283,21 @@ func buildWorkerWebConfig(adminUser, adminPass string, controlPort int, dbPath, 
 }
 
 func buildHysteriaConfig(input deploymentHysteriaConfigInput) ([]byte, error) {
+	if input.ListenPort <= 0 {
+		return nil, fmt.Errorf("hysteria listen port must be positive, got %d", input.ListenPort)
+	}
+	if input.CertPath == "" || input.KeyPath == "" {
+		return nil, fmt.Errorf("hysteria requires cert and key paths")
+	}
 	if input.ControlPort <= 0 {
 		input.ControlPort = defaultControlServicePort
+	}
+	if input.UpMbps <= 0 || input.DownMbps <= 0 {
+		return nil, fmt.Errorf("hysteria up/down bandwidth must be positive, got %d/%d", input.UpMbps, input.DownMbps)
+	}
+	masquerade := input.MasqueradeURL
+	if masquerade == "" {
+		masquerade = "https://www.bilibili.com"
 	}
 	return marshalDeploymentYAML(deploymentHysteriaConfig{
 		Listen: fmt.Sprintf(":%d", input.ListenPort),
@@ -296,7 +310,7 @@ func buildHysteriaConfig(input deploymentHysteriaConfigInput) ([]byte, error) {
 		},
 		Masquerade: deploymentHysteriaMask{
 			Type:  "proxy",
-			Proxy: deploymentHysteriaMaskProxy{URL: "https://www.bilibili.com", RewriteHost: true},
+			Proxy: deploymentHysteriaMaskProxy{URL: masquerade, RewriteHost: true},
 		},
 		QUIC: deploymentHysteriaQUIC{
 			InitStreamReceiveWindow: 8_388_608,

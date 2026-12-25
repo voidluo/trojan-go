@@ -508,10 +508,6 @@ func renderClashConfigMultiNode(db *gorm.DB, u database.User, nodes []database.N
 		if nodeName == "" {
 			nodeName = node.Address
 		}
-		// 中继节点检测：包含 "(港转)"、"(转)"、"-relay" 后缀，或含 "转" 字
-		// （如 "日本转新加坡"）均视为中继节点，仅生成 TCP/Trojan 条目
-		isRelay := strings.Contains(nodeName, "转") || strings.HasSuffix(nodeName, "-relay")
-
 		tjSlaveName := "tcp-" + nodeName
 		sb.WriteString(fmt.Sprintf("  - name: %s\n    type: trojan\n    server: %s\n    port: %d\n    password: %s\n    udp: true\n    sni: %s\n    skip-cert-verify: false\n",
 			yamlScalar(tjSlaveName), yamlScalar(node.Address), node.Port, yamlScalar(u.Password), yamlScalar(sniFor(node.Address, node.SNI))))
@@ -521,21 +517,8 @@ func renderClashConfigMultiNode(db *gorm.DB, u database.User, nodes []database.N
 		}
 		sb.WriteString("\n")
 		tjNodeNames = append(tjNodeNames, tjSlaveName)
-
-		// 中继节点仅生成 TCP/Trojan 变体，Hysteria2/VLESS 不可经由 TCP 中转
-		if isRelay {
-			continue
-		}
-
-		if h2Enabled {
-			h2SlaveName := "h-" + nodeName
-			sb.WriteString(fmt.Sprintf("  - name: %s\n    type: hysteria2\n    server: %s\n    port: %s\n    password: %s\n    sni: %s\n    skip-cert-verify: false\n    up: %s\n    down: %s\n",
-				yamlScalar(h2SlaveName), yamlScalar(node.Address), yamlScalar(h2PortStr), yamlScalar(u.Password), yamlScalar(sniFor(node.Address, node.SNI)),
-				yamlScalar(h2UpStr+" Mbps"), yamlScalar(h2DownStr+" Mbps")))
-			sb.WriteString("\n")
-			h2NodeNames = append(h2NodeNames, h2SlaveName)
-		}
-
+		// 第一期 Hysteria2 仅支持主节点：从节点不生成 HY2 条目，
+		// 避免全局 hysteria_enabled=true 时给未安装 Hysteria2 的 Worker 发布不可连接节点。
 	}
 
 	// ---- 代理组：Trojan 为 AI/日常主力，Hysteria2 供视频、下载与 UDP 质量较好的网络使用 ----

@@ -28,6 +28,9 @@ func main() {
 	if err := copyFile("scripts/install.sh", filepath.Join(stageDir, "install.sh")); err != nil {
 		fmt.Printf("拷贝 install.sh 失败: %v\n", err)
 	}
+	if err := copyFile("scripts/install-hysteria.sh", filepath.Join(stageDir, "install-hysteria.sh")); err != nil {
+		fmt.Printf("拷贝 install-hysteria.sh 失败: %v\n", err)
+	}
 
 	// 2. 打包 ZIP 并设置 Linux 权限
 	zipPath := "build/trojan-go-linux-amd64.zip"

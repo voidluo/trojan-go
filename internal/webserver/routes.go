@@ -187,6 +187,7 @@ func (s *AdminServer) registerInternalControlRoutes(r *gin.Engine) {
 	internal.POST("/data-plane/traffic", s.handleDataPlaneTraffic)
 	internal.POST("/users", s.handleAddUser)
 	internal.PUT("/settings/admin", s.handleUpdateAdmin)
+	internal.PUT("/settings/hysteria", s.handleSaveHysteriaConfig)
 }
 
 // requireInternalControl verifies that the request originates from a
