@@ -85,14 +85,6 @@ func NewAuthenticator(ctx context.Context, name string) (Authenticator, error) {
 	return auth, err
 }
 
-// DeregisterAuthenticator 释放由指定 Context 注册的全局认证器引用，
-// 避免 GC Root 强引用导致的内存泄漏。调用方应在 Context 生命周期结束时调用。
-func DeregisterAuthenticator(ctx context.Context) {
-	createdAuthLock.Lock()
-	defer createdAuthLock.Unlock()
-	delete(createdAuth, ctx)
-}
-
 // CloseAuthenticator removes and closes the authenticator owned by ctx.
 // The external Close call happens after releasing the registry lock.
 func CloseAuthenticator(ctx context.Context) error {
@@ -104,11 +96,4 @@ func CloseAuthenticator(ctx context.Context) error {
 		return nil
 	}
 	return auth.Close()
-}
-
-// AuthenticatorCount reports the number of cached authenticators.
-func AuthenticatorCount() int {
-	createdAuthLock.Lock()
-	defer createdAuthLock.Unlock()
-	return len(createdAuth)
 }

@@ -45,13 +45,6 @@ func NewFile(path string) (*File, error) {
 	return &File{path: absolute}, nil
 }
 
-func (f *File) Path() string {
-	if f == nil {
-		return ""
-	}
-	return f.path
-}
-
 func Empty(state State) bool {
 	return state.PendingSyncID == "" && len(state.Pending) == 0 && len(state.Queued) == 0
 }

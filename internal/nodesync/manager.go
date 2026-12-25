@@ -353,14 +353,6 @@ func (m *NodeSyncManager) Start(ctx context.Context) {
 	go m.heartbeatLoop(ctx)
 }
 
-func (m *NodeSyncManager) Stop() {
-	select {
-	case <-m.done:
-	default:
-		close(m.done)
-	}
-}
-
 func (m *NodeSyncManager) syncLoop(ctx context.Context) {
 	ticker := time.NewTicker(m.syncInterval)
 	defer ticker.Stop()
