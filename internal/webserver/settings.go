@@ -64,9 +64,9 @@ func (s *AdminServer) handleUpdateWebSocket(c *gin.Context) {
 
 	if err := s.db.Transaction(func(tx *gorm.DB) error {
 		for k, v := range updates {
-			if err := tx.Where("`key` = ?", k).
-				Assign(database.Config{Value: v}).
-				FirstOrCreate(&database.Config{Key: k}).Error; err != nil {
+			// 使用 Save（upsert）确保空字符串等零值也能被正确写入，
+			// 避免 FirstOrCreate+Assign 对空值不生效导致 path/host 无法清空。
+			if err := tx.Save(&database.Config{Key: k, Value: v}).Error; err != nil {
 				return fmt.Errorf("save %s: %w", k, err)
 			}
 		}
