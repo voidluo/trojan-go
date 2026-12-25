@@ -162,7 +162,7 @@ func (s *AdminServer) handleGetServerInfo(c *gin.Context) {
 
 // hysteriaUnitPath is the systemd unit file the installer writes when
 // Hysteria2 is enabled. It is a var so tests can point it at a temp file.
-var hysteriaUnitPath = "/etc/systemd/system/hysteria.service"
+var hysteriaUnitPath = "/etc/systemd/system/trojan-go-hysteria.service"
 
 // hysteriaUnitInstalled reports whether the optional hysteria unit exists.
 // The unit is only present when the deployment enabled Hysteria2, so it is
@@ -181,12 +181,12 @@ func hysteriaUnitInstalled() bool {
 func (s *AdminServer) serviceUnits() []string {
 	var units []string
 	if s.isNode {
-		units = []string{"trojan-data-plane", "control-service", "gateway-service"}
+		units = []string{"trojan-go-data-plane", "trojan-go-control", "trojan-go-gateway"}
 	} else {
-		units = []string{"trojan-data-plane", "admin-service", "control-service", "gateway-service"}
+		units = []string{"trojan-go-data-plane", "trojan-go-admin", "trojan-go-control", "trojan-go-gateway"}
 	}
 	if hysteriaUnitInstalled() {
-		units = append(units, "hysteria")
+		units = append(units, "trojan-go-hysteria")
 	}
 	return units
 }
@@ -206,15 +206,15 @@ func (s *AdminServer) isAllowedUnit(unit string) bool {
 // serviceUnitDescription maps a unit basename to a human-readable label.
 func serviceUnitDescription(unit string) string {
 	switch unit {
-	case "trojan-data-plane":
+	case "trojan-go-data-plane":
 		return "Trojan 数据面"
-	case "admin-service":
+	case "trojan-go-admin":
 		return "管理服务"
-	case "control-service":
+	case "trojan-go-control":
 		return "控制服务"
-	case "gateway-service":
+	case "trojan-go-gateway":
 		return "公网网关"
-	case "hysteria":
+	case "trojan-go-hysteria":
 		return "Hysteria2 服务"
 	default:
 		return unit

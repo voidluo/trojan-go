@@ -27,7 +27,7 @@ func withoutHysteriaUnit(t *testing.T) {
 func withHysteriaUnit(t *testing.T) {
 	t.Helper()
 	original := hysteriaUnitPath
-	path := filepath.Join(t.TempDir(), "hysteria.service")
+	path := filepath.Join(t.TempDir(), "trojan-go-hysteria.service")
 	if err := os.WriteFile(path, []byte("[Unit]\n"), 0o600); err != nil {
 		t.Fatalf("write stub unit: %v", err)
 	}
@@ -42,7 +42,7 @@ func TestServiceUnitsMasterReturnsFourUnits(t *testing.T) {
 	if len(units) != 4 {
 		t.Fatalf("master units: got %d, want 4: %v", len(units), units)
 	}
-	expected := []string{"trojan-data-plane", "admin-service", "control-service", "gateway-service"}
+	expected := []string{"trojan-go-data-plane", "trojan-go-admin", "trojan-go-control", "trojan-go-gateway"}
 	for i, u := range expected {
 		if units[i] != u {
 			t.Fatalf("master unit[%d] = %q, want %q", i, units[i], u)
@@ -57,7 +57,7 @@ func TestServiceUnitsWorkerReturnsThreeUnits(t *testing.T) {
 	if len(units) != 3 {
 		t.Fatalf("worker units: got %d, want 3: %v", len(units), units)
 	}
-	expected := []string{"trojan-data-plane", "control-service", "gateway-service"}
+	expected := []string{"trojan-go-data-plane", "trojan-go-control", "trojan-go-gateway"}
 	for i, u := range expected {
 		if units[i] != u {
 			t.Fatalf("worker unit[%d] = %q, want %q", i, units[i], u)
@@ -67,10 +67,10 @@ func TestServiceUnitsWorkerReturnsThreeUnits(t *testing.T) {
 
 func TestServiceUnitDescriptionReturnsChineseLabels(t *testing.T) {
 	tests := map[string]string{
-		"trojan-data-plane": "Trojan 数据面",
-		"admin-service":     "管理服务",
-		"control-service":   "控制服务",
-		"gateway-service":   "公网网关",
+		"trojan-go-data-plane": "Trojan 数据面",
+		"trojan-go-admin":     "管理服务",
+		"trojan-go-control":   "控制服务",
+		"trojan-go-gateway":   "公网网关",
 		"unknown-unit":      "unknown-unit",
 	}
 	for unit, want := range tests {
@@ -91,19 +91,19 @@ func TestServiceUnitsIncludesHysteriaWhenInstalled(t *testing.T) {
 		units := srv.serviceUnits()
 		found := false
 		for _, u := range units {
-			if u == "hysteria" {
+			if u == "trojan-go-hysteria" {
 				found = true
 			}
 		}
 		if !found {
 			t.Fatalf("isNode=%v: hysteria missing from %v", isNode, units)
 		}
-		if !srv.isAllowedUnit("hysteria") || !srv.isAllowedUnit("hysteria.service") {
+		if !srv.isAllowedUnit("trojan-go-hysteria") || !srv.isAllowedUnit("trojan-go-hysteria.service") {
 			t.Fatalf("isNode=%v: hysteria must be an allowed unit for control and log APIs", isNode)
 		}
 	}
 
-	if got, want := serviceUnitDescription("hysteria"), "Hysteria2 服务"; got != want {
+	if got, want := serviceUnitDescription("trojan-go-hysteria"), "Hysteria2 服务"; got != want {
 		t.Fatalf("hysteria description = %q, want %q", got, want)
 	}
 }
@@ -114,11 +114,11 @@ func TestServiceUnitsOmitsHysteriaWhenNotInstalled(t *testing.T) {
 	withoutHysteriaUnit(t)
 	srv := &AdminServer{isNode: false}
 	for _, u := range srv.serviceUnits() {
-		if u == "hysteria" {
+		if u == "trojan-go-hysteria" {
 			t.Fatal("hysteria must not be listed when its unit file is absent")
 		}
 	}
-	if srv.isAllowedUnit("hysteria") {
+	if srv.isAllowedUnit("trojan-go-hysteria") {
 		t.Fatal("hysteria must not be an allowed unit when its unit file is absent")
 	}
 }
@@ -150,7 +150,7 @@ func TestHandleServiceControlListReturnsUnitInfo(t *testing.T) {
 	if len(infos) != 3 {
 		t.Fatalf("worker list: got %d units, want 3", len(infos))
 	}
-	if infos[0].Unit != "trojan-data-plane" || infos[0].Description != "Trojan 数据面" {
+	if infos[0].Unit != "trojan-go-data-plane" || infos[0].Description != "Trojan 数据面" {
 		t.Fatalf("unexpected unit info[0]: %+v", infos[0])
 	}
 }
@@ -241,7 +241,7 @@ func TestRestartAllUnitsAggregatesFailures(t *testing.T) {
 	var attempted []string
 	stubControlUnit(t, func(unit, action string) ([]byte, error) {
 		attempted = append(attempted, unit+"/"+action)
-		if unit == "control-service" {
+		if unit == "trojan-go-control" {
 			return nil, nil
 		}
 		return []byte("Job for " + unit + " failed"), errors.New("exit status 1")
@@ -254,7 +254,7 @@ func TestRestartAllUnitsAggregatesFailures(t *testing.T) {
 	if !strings.Contains(err.Error(), "2/3 个服务单元失败") {
 		t.Fatalf("aggregate must summarize the failure count, got %v", err)
 	}
-	for _, unit := range []string{"trojan-data-plane", "gateway-service"} {
+	for _, unit := range []string{"trojan-go-data-plane", "trojan-go-gateway"} {
 		if !strings.Contains(err.Error(), unit) {
 			t.Fatalf("aggregate must name failing unit %q, got %v", unit, err)
 		}
@@ -297,7 +297,7 @@ func TestHandleServiceControlReportsSystemctlFailure(t *testing.T) {
 	router := gin.New()
 	router.POST("/service", srv.handleServiceControl)
 
-	body := `{"service":"gateway-service","action":"start"}`
+	body := `{"service":"trojan-go-gateway","action":"start"}`
 	request := httptest.NewRequest(http.MethodPost, "/service", strings.NewReader(body))
 	request.Header.Set("Content-Type", "application/json")
 	response := httptest.NewRecorder()
